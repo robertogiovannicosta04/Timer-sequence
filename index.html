@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timer in sequenza</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ff4f1a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: quiet, exact, glanceable from across the room
+   IDEA: a kitchen/sport timer: one big readout over a numbered column of timers
+   PICTURE: the countdown digits and the column of timers filling as they run
+   COLOUR and TYPE: white or near-black ground, ink text, one signal orange; Archivo, tabular figures
+   LAYOUT: one column, phone first: readout, controls, timers, wheel picker, sound */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101214);--ink:light-dark(#141414,#f1f1ef);--mut:light-dark(#6a6a6a,#9ca0a6);--line:light-dark(#e2e2df,#2b2f34);--pan:light-dark(#f3f3f0,#191c20);--acc:#ff4f1a;--soft:light-dark(#ffe2d6,#43200f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:520px;margin:0 auto;padding:clamp(18px,4vw,40px) max(5vw,16px) 40px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.wheel:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+h1{font-size:17px;font-weight:600;margin:0;color:var(--mut)}
+.read{text-align:center;padding:clamp(12px,4vw,28px) 0 4px}
+#time{font-size:clamp(84px,26vw,148px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#time.done{color:var(--acc)}
+#sub{color:var(--mut);margin-top:6px;font-variant-numeric:tabular-nums}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin:20px 0}
+.b{min-height:56px;border-radius:14px;border:1.5px solid var(--line);background:var(--pan);font-weight:600;font-size:17px}
+#go{background:var(--acc);border-color:var(--acc);color:#fff;font-size:20px}
+.b:disabled{opacity:.4;cursor:default}
+</style>
+<h1>Timer in sequenza</h1>
+<section class="read" aria-live="polite">
+ <div id="time">0:00</div>
+ <div id="sub"></div>
+</section>
+<div class="ctl">
+ <button class="b" id="go">Avvia</button>
+ <button class="b" id="skip">Salta</button>
+ <button class="b" id="reset">Azzera</button>
+</div>
+
+<style>
+.col{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:8px}
+.tr{display:flex;border:1.5px solid var(--line);border-radius:14px;background:var(--pan);overflow:hidden}
+.tr .c{position:relative;flex:1;display:flex;align-items:center;gap:18px;min-height:60px;padding:0 18px;border:0;background:none;text-align:left}
+.tr .c i{position:absolute;inset:0 auto 0 0;width:0;background:var(--soft)}
+.tr .n,.tr .t{position:relative}
+.tr .n{width:2.4em;color:var(--mut);font-weight:600;font-size:18px}
+.tr .t{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.tr .x{width:56px;border:0;border-left:1px solid var(--line);background:none;color:var(--mut);font-size:22px}
+.tr.on{border-color:var(--acc)}.tr.on .n{color:var(--acc)}
+.tr.sel{border-color:var(--ink)}
+.empty{color:var(--mut);margin:0 0 18px}
+.hint{color:var(--acc);font-size:14px;margin:0 0 10px}.hint:empty{display:none}
+</style>
+<ol class="col" id="col" aria-label="Timer"></ol>
+<p class="hint" id="hint"></p>
+
+<style>
+.pick{background:var(--pan);border-radius:18px;padding:16px}
+.wheels{position:relative;display:flex;justify-content:center;align-items:center;gap:6px}
+.wheels::before{content:"";position:absolute;left:0;right:0;top:84px;height:56px;margin-top:-28px;border-radius:12px;background:var(--bg);border:1.5px solid var(--line);pointer-events:none}
+.wcol{position:relative;text-align:center}
+.wcol small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.wheel{position:relative;width:96px;height:168px;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.wheel::-webkit-scrollbar{display:none}
+.wheel .it{height:56px;line-height:56px;scroll-snap-align:center;font-size:34px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mut)}
+.wheel .it.s{color:var(--ink);font-weight:800}
+.wheel .pad{height:56px}
+.colon{position:relative;font-size:34px;font-weight:800;margin-bottom:22px}
+.pb{display:flex;gap:8px;margin-top:14px}.pb .b{flex:1}
+#add{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+</style>
+<section class="pick" id="pick" aria-label="Scegli la durata">
+ <div class="wheels">
+  <div class="wcol"><div class="wheel" id="wm" tabindex="0" role="spinbutton" aria-label="Minuti" aria-valuemin="0" aria-valuemax="99"></div><small>min</small></div>
+  <div class="colon">:</div>
+  <div class="wcol"><div class="wheel" id="ws" tabindex="0" role="spinbutton" aria-label="Secondi" aria-valuemin="0" aria-valuemax="59"></div><small>sec</small></div>
+ </div>
+ <div class="pb">
+  <button class="b" id="add">Aggiungi timer</button>
+  <button class="b" id="cancel" hidden>Annulla</button>
+ </div>
+</section>
+
+<style>
+.snd{margin-top:22px}
+.snd h2{font-size:17px;margin:0 0 8px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--pan);padding:5px;border-radius:14px}
+.seg2 button{min-height:48px;border:0;border-radius:10px;background:none;font-weight:600}
+.seg2 button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px rgb(0 0 0/.15)}
+.chk{display:flex;gap:12px;align-items:flex-start;margin-top:14px;cursor:pointer}
+.chk input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--acc);flex:none}
+.chk small{display:block;color:var(--mut);font-size:14px}
+.note{color:var(--mut);font-size:14px;margin:12px 0 0}
+#test{min-height:44px;margin-top:10px;padding:0 16px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:600}
+</style>
+<section class="snd" id="snd">
+ <h2>Suono</h2>
+ <div class="seg2" role="group" aria-label="Tipo di bip">
+  <button id="s-fine" aria-pressed="true">Bip alla fine</button>
+  <button id="s-cd" aria-pressed="false">Ultimi 5 secondi</button>
+ </div>
+ <button id="test">Prova il suono</button>
+ <label class="chk"><input type="checkbox" id="lock"><span>Continua a telefono bloccato<small>Il timer diventa una traccia audio: funziona a schermo spento, ma mette in pausa la musica o i podcast.</small></span></label>
+ <p class="note" id="mnote"></p>
+</section>
+
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='seqtimer.v3',H=56,SR=8000;
+const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=t%60;return m+':'+String(s).padStart(2,'0')};
+let L=[45,15,45,15],snd='fine',lock=false;
+try{const d=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('seqtimer.v2')||'null');if(Array.isArray(d))L=d;else if(d){L=d.L||L;snd=d.snd||snd;lock=!!d.lock}L=L.filter(n=>n>0)}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify({L,snd,lock}))}catch(e){}};
+
+let edit=-1,active=false,dirty=true,cum=[],total=0,ev=[],url=null;
+let actx=null,sched=[],wl=null,playing=false,pos=0,t0=0;
+const A=new Audio();A.preload='auto';
+
+/* wheels */
+function wheel(el,max){el.innerHTML='<div class="pad"></div>'+Array.from({length:max+1},(_,i)=>`<div class="it" data-v="${i}">${String(i).padStart(2,'0')}</div>`).join('')+'<div class="pad"></div>';
+ const mark=()=>{const v=val(el);el.setAttribute('aria-valuenow',v);el.querySelectorAll('.it.s').forEach(x=>x.classList.remove('s'));const it=el.children[v+1];it&&it.classList.add('s')};
+ el.addEventListener('scroll',mark,{passive:true});
+ el.addEventListener('click',e=>{const it=e.target.closest('.it');if(it)el.scrollTo({top:+it.dataset.v*H,behavior:'smooth'})});
+ el.addEventListener('keydown',e=>{const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(!d)return;e.preventDefault();set(el,Math.min(max,Math.max(0,val(el)+d)))});
+ el.mark=mark}
+const val=el=>Math.round(el.scrollTop/H);
+const set=(el,v)=>{el.scrollTop=v*H;el.mark()};
+wheel($('wm'),99);wheel($('ws'),59);
+const pickVal=()=>val($('wm'))*60+val($('ws'));
+requestAnimationFrame(()=>{set($('wm'),1);set($('ws'),0)});
+
+/* sounds: list of beeps {t,f,d} on the sequence timeline */
+function events(){const out=[];let st=0;cum.forEach((e,i)=>{if(snd==='cd')for(let k=5;k>=1;k--)if(e-k>st)out.push({t:e-k,f:880,d:.1,v:.75});out.push(snd==='cd'?{t:e,f:1320,d:.45,v:1}:{t:e,f:1000,d:.22,v:1});st=e});return out}
+function prepare(){cum=[];total=0;for(const s of L){total+=s;cum.push(total)}ev=events();if(lock)wav();dirty=false}
+function wav(){const n=Math.ceil((total+.6)*SR),b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,s)=>{for(let i=0;i<4;i++)b[o+i]=s.charCodeAt(i)};
+ w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,SR,true);v.setUint32(28,SR,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+ for(const e of ev){const st=44+Math.round(e.t*SR),len=Math.round(e.d*SR);for(let j=0;j<len&&st+j<b.length;j++){const env=Math.min(1,j/40,(len-j)/120);b[st+j]=128+Math.round(100*e.v*env*Math.sin(2*Math.PI*e.f*j/SR))}}
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));A.src=url;A.load()}
+
+/* mixing mode: Web Audio beeps scheduled ahead, other apps keep playing */
+const audio=()=>{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;actx=new C()}if(actx.state==='suspended')actx.resume().catch(()=>{});return actx};
+function tone(at,f,d,v){const o=actx.createOscillator(),g=actx.createGain(),p=.6*v;o.frequency.value=f;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(p,at+.01);g.gain.setValueAtTime(p,at+d-.04);g.gain.linearRampToValueAtTime(0,at+d);o.connect(g).connect(actx.destination);o.start(at);o.stop(at+d+.02);return o}
+const clearSched=()=>{sched.forEach(o=>{try{o.stop()}catch(e){}try{o.disconnect()}catch(e){}});sched=[]};
+function schedule(){clearSched();if(!audio())return;const p=cur(),now=actx.currentTime;for(const e of ev){const dt=e.t-p;if(dt<-.03)continue;sched.push(tone(now+Math.max(0,dt)+.02,e.f,e.d,e.v))}}
+async function wake(){try{if(navigator.wakeLock&&!wl)wl=await navigator.wakeLock.request('screen');wl&&wl.addEventListener('release',()=>{wl=null})}catch(e){}}
+const unwake=()=>{try{wl&&wl.release()}catch(e){}wl=null};
+
+/* one clock for both modes */
+const cur=()=>lock?A.currentTime:playing?(performance.now()-t0)/1000:pos;
+const isPlaying=()=>lock?!A.paused:playing;
+function play(){if(lock){A.play().catch(()=>{$('hint').textContent='Il browser non ha avviato l\'audio: premi di nuovo Avvia.'});meta()}else{audio();t0=performance.now()-pos*1000;playing=true;schedule();wake()}}
+function pause(){if(lock)A.pause();else{pos=cur();playing=false;clearSched();unwake()}}
+function seek(x){if(lock)A.currentTime=x;else if(playing){t0=performance.now()-x*1000;schedule()}else pos=x}
+function where(){const t=active?cur():0;for(let i=0;i<cum.length;i++)if(t<cum[i])return{i,rem:cum[i]-t};return{i:cum.length-1,rem:0,done:true}}
+
+function start(){if(!L.length)return;$('hint').textContent='';if(dirty)prepare();active=true;edit=-1;
+ if(isPlaying()){pause();return draw()}if(where().done)seek(0);play();draw()}
+function skip(){if(!active)return;const p=where();if(!p.done)seek(cum[p.i]);draw()}
+function reset(){pause();seek(0);pos=0;active=false;draw()}
+function meta(){try{if('mediaSession'in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:'Timer in sequenza',artist:L.length+' timer · '+fmt(total)});navigator.mediaSession.setActionHandler('play',()=>A.play());navigator.mediaSession.setActionHandler('pause',()=>A.pause());navigator.mediaSession.setActionHandler('nexttrack',skip)}}catch(e){}}
+A.addEventListener('play',draw);A.addEventListener('pause',draw);A.addEventListener('ended',draw);
+
+/* timers column */
+function renderCol(){$('col').innerHTML=L.length?L.map((s,i)=>`<li class="tr${i===edit?' sel':''}" data-i="${i}"><button class="c" aria-label="${i+1}° timer, ${fmt(s)}"><i></i><span class="n">${i+1}°</span><span class="t">${fmt(s)}</span></button>${active?'':`<button class="x" aria-label="Elimina il ${i+1}° timer">×</button>`}</li>`).join(''):'<li class="empty">Nessun timer: scegli una durata qui sotto e aggiungilo.</li>';draw()}
+$('col').addEventListener('click',e=>{const r=e.target.closest('.tr');if(!r)return;const i=+r.dataset.i;
+ if(e.target.closest('.x')){L.splice(i,1);edit=-1;changed();return}
+ if(active){seek(i?cum[i-1]+.001:0);draw();return}
+ edit=edit===i?-1:i;if(edit>=0){set($('wm'),Math.floor(L[i]/60));set($('ws'),L[i]%60)}renderCol()});
+function changed(){dirty=true;store();renderCol()}
+$('add').onclick=()=>{const v=pickVal();if(!v){$('hint').textContent='Scegli una durata maggiore di zero.';return}$('hint').textContent='';if(edit>=0)L[edit]=v;else L.push(v);edit=-1;changed()};
+$('cancel').onclick=()=>{edit=-1;renderCol()};
+
+/* sound settings */
+function setSnd(v){if(active)reset();snd=v;$('s-fine').setAttribute('aria-pressed',v==='fine');$('s-cd').setAttribute('aria-pressed',v==='cd');dirty=true;store()}
+$('s-fine').onclick=()=>setSnd('fine');$('s-cd').onclick=()=>setSnd('cd');
+$('lock').onchange=e=>{if(active)reset();lock=e.target.checked;dirty=true;store();note()};
+const note=()=>{$('mnote').textContent=lock?'Sulla schermata di blocco vedrai i comandi del lettore. Conta il volume dei contenuti multimediali.':'I bip si sovrappongono alla musica. Lo schermo resta acceso mentre il timer va: se lo blocchi, il browser può fermare i bip.'};
+$('test').onclick=()=>{if(!audio())return;const n=actx.currentTime+.05;if(snd==='cd'){[0,1,2].forEach(k=>tone(n+k,880,.1,.75));tone(n+3,1320,.45,1)}else tone(n,1000,.22,1)};
+$('lock').checked=lock;setSnd(snd);note();
+
+function draw(){const p=where(),rows=$('col').querySelectorAll('.tr'),pl=isPlaying();
+ const done=active&&p.done;
+ if(done&&!lock&&playing&&cur()>total+.6){playing=false;pos=total;unwake()}
+ $('time').textContent=L.length?(active?fmt(Math.ceil(p.rem-1e-3)):fmt(L[0])):'0:00';
+ $('time').classList.toggle('done',done);
+ const tot=L.reduce((a,b)=>a+b,0);
+ $('sub').textContent=!L.length?'':done?'Fatto':active?`${p.i+1}° di ${L.length} · rimangono ${fmt(Math.ceil(total-cur()-1e-3))}`:`${L.length} timer · totale ${fmt(tot)}`;
+ rows.forEach((r,k)=>{let w=0;if(active)w=done||k<p.i?100:k===p.i?(1-p.rem/L[k])*100:0;r.querySelector('i').style.width=w+'%';r.classList.toggle('on',active&&!done&&k===p.i)});
+ $('go').textContent=pl&&!done?'Pausa':done?'Ricomincia':active?'Riprendi':'Avvia';
+ $('go').disabled=!L.length;$('skip').disabled=!active||done;$('reset').disabled=!active;
+ $('pick').hidden=active;$('snd').hidden=active;$('add').textContent=edit>=0?'Aggiorna timer':'Aggiungi timer';$('cancel').hidden=edit<0}
+let was=false;
+setInterval(()=>{if(active!==was){was=active;renderCol()}else draw()},100);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(!lock&&playing){audio();schedule();wake()}draw()});
+
+$('go').onclick=start;$('skip').onclick=skip;$('reset').onclick=reset;
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('button,.wheel,input')){e.preventDefault();start()}});
+renderCol();
+try{if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js")}catch(e){}
+}
+</script>
+</body>
+</html>
